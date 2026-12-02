@@ -372,18 +372,27 @@ const numero = BOUTIQUE.whatsapp.replace(/\D/g, "");
 const lienWhatsApp = (msg) => "https://wa.me/" + numero + "?text=" + encodeURIComponent(msg);
 const lienMessenger = () => "https://m.me/" + encodeURIComponent(BOUTIQUE.messenger.trim());
 
-// Lien de partage Google Drive → lien d’image affichable
-function nettoyerUrlPhoto(lien) {
-  const propre = String(lien || "").trim();
-  if (!propre) return "";
-  const m = propre.match(/\/d\/([^/]+)/) || propre.match(/[?&]id=([^&]+)/);
-  if (propre.includes("drive.google.com") && m) return "https://drive.google.com/thumbnail?id=" + m[1] + "&sz=w800";
+// Convertit un lien Google Drive classique en lien d’image directe :
+//   https://drive.google.com/file/d/<ID>/view?usp=sharing  →  https://lh3.googleusercontent.com/d/<ID>
+//   https://drive.google.com/open?id=<ID>                  →  https://lh3.googleusercontent.com/d/<ID>
+// Les autres liens (https://...) sont gardés tels quels.
+// Une cellule vide ou un lien Drive inutilisable (dossier, identifiant manquant) donne "" :
+// la carte affiche alors le dessin de basket par défaut.
+function normalizeImageUrl(url) {
+  if (typeof url !== "string") return "";
+  const propre = url.trim().replace(/^["']+|["']+$/g, "");        // enlève espaces et guillemets autour
+  if (!propre || /^(undefined|null|n\/a|#n\/a|-)$/i.test(propre)) return "";
+
+  if (/drive\.google\.com/i.test(propre)) {
+    const m = propre.match(/\/d\/([a-zA-Z0-9_-]+)/) || propre.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+    return m ? "https://lh3.googleusercontent.com/d/" + m[1] : "";
+  }
   return propre;
 }
 
 function obtenirPhotos(p) {
   // On coupe sur un espace, un | ou un ; (ou une virgule suivie de http, pour ne pas casser les liens Cloudinary)
-  const liste = String(p.photo || "").split(/[\s|;]+|,(?=\s*https?:)/).map(nettoyerUrlPhoto).filter(Boolean);
+  const liste = String(p.photo || "").split(/[\s|;]+|,(?=\s*https?:)/).map(normalizeImageUrl).filter(Boolean);
   return liste.length ? liste : [imageVide(p)];
 }
 
@@ -576,7 +585,7 @@ function creerCarte(p) {
   img.src = photos[etat.slides[i]];
   img.alt = (p.marque || "") + " " + p.nom;
   img.loading = "lazy";
-  img.onerror = () => { img.onerror = null; img.src = imageVide(p); };
+  img.onerror = () => { const vide = imageVide(p); if (img.src !== vide) img.src = vide; };   // repli SVG (aussi pour les photos suivantes de la galerie)
   photo.append(img);
 
   if (photos.length > 1) {
